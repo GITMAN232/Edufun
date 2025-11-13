@@ -34,54 +34,40 @@ export const getCurrentUser = async (ctx: QueryCtx) => {
   return await ctx.db.get(userId);
 };
 
-export const deleteStudentAccount = mutation({
-  args: { targetUserId: v.id("users") },
-  handler: async (ctx, { targetUserId }) => {
-    const requesterId = await getAuthUserId(ctx);
-    if (!requesterId) throw new Error("Unauthorized");
-    const requester = await ctx.db.get(requesterId);
-    if (!requester || requester.role !== "teacher") {
-      throw new Error("Only teachers can delete student accounts");
-    }
+// Update user profile
+export const updateProfile = mutation({
+  args: {
+    name: v.optional(v.string()),
+    avatar: v.optional(v.string()),
+    phoneNumber: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) throw new Error("Unauthorized");
 
-    const target = await ctx.db.get(targetUserId);
-    if (!target) throw new Error("User not found");
-    if (target.role !== "student") {
-      throw new Error("Only student accounts can be deleted");
-    }
-
-    await ctx.db.delete(targetUserId);
+    await ctx.db.patch(userId, args);
     return { success: true };
   },
 });
 
-export const addCredits = mutation({
-  args: { amount: v.number() },
-  handler: async (ctx, { amount }) => {
+// Initialize user role (set to user by default if not set)
+export const initializeRole = mutation({
+  args: {},
+  handler: async (ctx) => {
     const userId = await getAuthUserId(ctx);
     if (!userId) throw new Error("Unauthorized");
+
     const user = await ctx.db.get(userId);
     if (!user) throw new Error("User not found");
 
-    const currentCredits = user.credits || 0;
-    const currentTests = user.totalTestsCompleted || 0;
-    const newCredits = Math.max(0, currentCredits + Math.max(0, Math.floor(amount)));
-    const newTotalTests = currentTests + 1; // count this game session as a completed activity
+    if (!user.role) {
+      await ctx.db.patch(userId, {
+        role: "user",
+        itemsPosted: 0,
+        itemsReturned: 0,
+      });
+    }
 
-    // Simple rank thresholds
-    const rank =
-      newCredits >= 200 ? "Platinum" :
-      newCredits >= 120 ? "Diamond"  :
-      newCredits >= 70  ? "Gold"     :
-      newCredits >= 30  ? "Silver"   :
-                          "Bronze";
-
-    await ctx.db.patch(userId, {
-      credits: newCredits,
-      totalTestsCompleted: newTotalTests,
-      rank,
-    });
-
-    return { credits: newCredits, totalTestsCompleted: newTotalTests, rank };
+    return { success: true };
   },
 });

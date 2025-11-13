@@ -2,17 +2,55 @@ import { authTables } from "@convex-dev/auth/server";
 import { defineSchema, defineTable } from "convex/server";
 import { Infer, v } from "convex/values";
 
-// SmartBanana user roles
+// Glost & Found user roles
 export const ROLES = {
-  TEACHER: "teacher",
-  STUDENT: "student",
+  USER: "user",
+  ADMIN: "admin",
 } as const;
 
 export const roleValidator = v.union(
-  v.literal(ROLES.TEACHER),
-  v.literal(ROLES.STUDENT),
+  v.literal(ROLES.USER),
+  v.literal(ROLES.ADMIN),
 );
 export type Role = Infer<typeof roleValidator>;
+
+// Item status
+export const ITEM_STATUS = {
+  LOST: "lost",
+  FOUND: "found",
+  RETURNED: "returned",
+} as const;
+
+export const itemStatusValidator = v.union(
+  v.literal(ITEM_STATUS.LOST),
+  v.literal(ITEM_STATUS.FOUND),
+  v.literal(ITEM_STATUS.RETURNED),
+);
+export type ItemStatus = Infer<typeof itemStatusValidator>;
+
+// Categories
+export const CATEGORIES = [
+  "Electronics",
+  "Clothing",
+  "Documents",
+  "Keys",
+  "Bags",
+  "Jewelry",
+  "Pets",
+  "Other",
+] as const;
+
+export const categoryValidator = v.union(
+  v.literal("Electronics"),
+  v.literal("Clothing"),
+  v.literal("Documents"),
+  v.literal("Keys"),
+  v.literal("Bags"),
+  v.literal("Jewelry"),
+  v.literal("Pets"),
+  v.literal("Other"),
+);
+export type Category = Infer<typeof categoryValidator>;
 
 const schema = defineSchema(
   {
@@ -27,166 +65,86 @@ const schema = defineSchema(
       emailVerificationTime: v.optional(v.number()), // email verification time. do not remove
       isAnonymous: v.optional(v.boolean()), // is the user anonymous. do not remove
 
-      role: v.optional(roleValidator), // role of the user. do not remove
+      role: v.optional(roleValidator), // role of the user (user/admin)
+      avatar: v.optional(v.string()), // avatar URL
+      phoneNumber: v.optional(v.string()), // contact phone
       
-      // Student-specific fields
-      credits: v.optional(v.number()), // student credits earned
-      rank: v.optional(v.string()), // student rank/level
-      totalTestsCompleted: v.optional(v.number()),
-      
-      // Teacher-specific fields
-      totalCoursesCreated: v.optional(v.number()),
-      totalStudentsEnrolled: v.optional(v.number()),
-
-      // Extended registration profile (new)
-      registrationId: v.optional(v.string()),
-      dateOfBirth: v.optional(v.number()), // store as epoch ms
-      gender: v.optional(v.union(v.literal("Male"), v.literal("Female"), v.literal("Others"))),
-      userClass: v.optional(
-        v.union(
-          v.literal("Class 6"),
-          v.literal("Class 7"),
-          v.literal("Class 8"),
-          v.literal("Class 9"),
-          v.literal("Class 10"),
-          v.literal("Class 11"),
-          v.literal("Class 12"),
-        )
-      ),
-
-      // Additional profile fields
-      schoolName: v.optional(v.string()),
-      bloodGroup: v.optional(v.string()),
-      parentsName: v.optional(v.string()),
-      phoneNumber: v.optional(v.string()),
-      address: v.optional(v.string()),
+      // Stats
+      itemsPosted: v.optional(v.number()),
+      itemsReturned: v.optional(v.number()),
     }).index("email", ["email"])
       .index("by_role", ["role"]),
 
-    // Courses table
-    courses: defineTable({
+    // Items table - core of the app
+    items: defineTable({
       title: v.string(),
       description: v.string(),
-      teacherId: v.id("users"),
-      isPublished: v.boolean(),
-      enrolledStudents: v.array(v.id("users")),
-      totalLessons: v.number(),
-      // Add: class tagging for scoping
-      targetClass: v.union(
-        v.literal("Class 6"),
-        v.literal("Class 7"),
-        v.literal("Class 8"),
-        v.literal("Class 9"),
-        v.literal("Class 10"),
-        v.literal("Class 11"),
-        v.literal("Class 12"),
-      ),
-      // Add: subject type and updatedAt
-      subjectType: v.optional(v.union(v.literal("default"), v.literal("custom"))),
-      updatedAt: v.optional(v.number()),
-    }).index("by_teacher", ["teacherId"])
-      .index("by_published", ["isPublished"])
-      // Add: index to query by class & published together
-      .index("by_class_and_published", ["targetClass", "isPublished"]),
-
-    // Chapters table (NEW)
-    chapters: defineTable({
-      courseId: v.id("courses"),
-      title: v.string(),
-      content: v.string(),
+      category: categoryValidator,
+      status: itemStatusValidator,
+      location: v.string(),
       imageUrl: v.optional(v.string()),
-      order: v.number(), // display order within a course
-    }).index("by_course", ["courseId"])
-      .index("by_course_and_order", ["courseId", "order"]),
-
-    // Tests table
-    tests: defineTable({
-      title: v.string(),
-      description: v.string(),
-      courseId: v.optional(v.id("courses")),
-      teacherId: v.id("users"),
-      questions: v.array(v.object({
-        question: v.string(),
-        options: v.array(v.string()),
-        correctAnswer: v.number(),
-        points: v.number(),
-      })),
-      totalPoints: v.number(),
-      isPublished: v.boolean(),
-      // Add: class tagging for scoping
-      targetClass: v.union(
-        v.literal("Class 6"),
-        v.literal("Class 7"),
-        v.literal("Class 8"),
-        v.literal("Class 9"),
-        v.literal("Class 10"),
-        v.literal("Class 11"),
-        v.literal("Class 12"),
-      ),
-    }).index("by_teacher", ["teacherId"])
-      .index("by_course", ["courseId"])
-      .index("by_published", ["isPublished"])
-      // Add: index to query by class & published together
-      .index("by_class_and_published", ["targetClass", "isPublished"]),
-
-    // Test Results table
-    testResults: defineTable({
-      testId: v.id("tests"),
-      studentId: v.id("users"),
-      score: v.number(),
-      totalPoints: v.number(),
-      answers: v.array(v.number()),
-      completedAt: v.number(),
-    }).index("by_test", ["testId"])
-      .index("by_student", ["studentId"])
-      .index("by_test_and_student", ["testId", "studentId"]),
-
-    // Announcements table
-    announcements: defineTable({
-      title: v.string(),
-      content: v.string(),
-      authorId: v.id("users"),
-      isGlobal: v.boolean(), // true for admin announcements, false for course-specific
-      courseId: v.optional(v.id("courses")),
-      priority: v.union(v.literal("low"), v.literal("medium"), v.literal("high")),
-      // Add: class tagging for scoping
-      targetClass: v.union(
-        v.literal("Class 6"),
-        v.literal("Class 7"),
-        v.literal("Class 8"),
-        v.literal("Class 9"),
-        v.literal("Class 10"),
-        v.literal("Class 11"),
-        v.literal("Class 12"),
-      ),
-    }).index("by_author", ["authorId"])
-      .index("by_course", ["courseId"])
-      .index("by_global", ["isGlobal"])
-      // Add: index to query by class
-      .index("by_targetClass", ["targetClass"]),
-
-    // Course Enrollments table
-    enrollments: defineTable({
-      courseId: v.id("courses"),
-      studentId: v.id("users"),
-      enrolledAt: v.number(),
-      progress: v.number(), // percentage completed
-      // Add: lastAccessed timestamp
-      lastAccessed: v.optional(v.number()),
-    }).index("by_course", ["courseId"])
-      .index("by_student", ["studentId"])
-      .index("by_course_and_student", ["courseId", "studentId"]),
-
-    // Track student completions of chapters
-    chapterCompletions: defineTable({
-      chapterId: v.id("chapters"),
-      courseId: v.id("courses"),
-      studentId: v.id("users"),
-      completedAt: v.number(),
+      userId: v.id("users"),
+      contactPreference: v.union(v.literal("email"), v.literal("phone"), v.literal("both")),
+      dateLostOrFound: v.number(), // timestamp
+      
+      // Additional details
+      reward: v.optional(v.string()),
+      additionalNotes: v.optional(v.string()),
+      
+      // Moderation
+      isApproved: v.boolean(),
+      isFlagged: v.boolean(),
     })
-      .index("by_student", ["studentId"])
-      .index("by_chapter", ["chapterId"])
-      .index("by_student_and_chapter", ["studentId", "chapterId"]),
+      .index("by_user", ["userId"])
+      .index("by_status", ["status"])
+      .index("by_category", ["category"])
+      .index("by_approved", ["isApproved"])
+      .index("by_status_and_approved", ["status", "isApproved"])
+      .index("by_category_and_status", ["category", "status"]),
+
+    // Messages table - for item inquiries
+    messages: defineTable({
+      itemId: v.id("items"),
+      senderId: v.id("users"),
+      receiverId: v.id("users"),
+      content: v.string(),
+      read: v.boolean(),
+    })
+      .index("by_item", ["itemId"])
+      .index("by_sender", ["senderId"])
+      .index("by_receiver", ["receiverId"])
+      .index("by_item_and_users", ["itemId", "senderId", "receiverId"]),
+
+    // Reports table - for flagging inappropriate content
+    reports: defineTable({
+      itemId: v.id("items"),
+      reporterId: v.id("users"),
+      reason: v.string(),
+      status: v.union(v.literal("pending"), v.literal("reviewed"), v.literal("resolved")),
+      adminNotes: v.optional(v.string()),
+    })
+      .index("by_item", ["itemId"])
+      .index("by_reporter", ["reporterId"])
+      .index("by_status", ["status"]),
+
+    // Saved items - user bookmarks
+    savedItems: defineTable({
+      userId: v.id("users"),
+      itemId: v.id("items"),
+    })
+      .index("by_user", ["userId"])
+      .index("by_item", ["itemId"])
+      .index("by_user_and_item", ["userId", "itemId"]),
+
+    // Contact form submissions
+    contactSubmissions: defineTable({
+      name: v.string(),
+      email: v.string(),
+      subject: v.string(),
+      message: v.string(),
+      status: v.union(v.literal("new"), v.literal("read"), v.literal("replied")),
+    })
+      .index("by_status", ["status"]),
   },
   {
     schemaValidation: false,
